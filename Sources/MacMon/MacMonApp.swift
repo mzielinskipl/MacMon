@@ -55,7 +55,7 @@ struct MacMonApp: App {
         MenuBarExtra {
             MenuContent(app: app)
         } label: {
-            MenuBarLabel(monitor: app.monitor)
+            MenuBarLabel(app: app)
         }
         .menuBarExtraStyle(.window)
     }
@@ -69,12 +69,16 @@ final class Settings {
     var keepOnTop: Bool {
         didSet { UserDefaults.standard.set(keepOnTop, forKey: "keepOnTop") }
     }
+    var menuBarStyle: MenuBarStyle {
+        didSet { UserDefaults.standard.set(menuBarStyle.rawValue, forKey: "menuBarStyle") }
+    }
 
     init() {
         let d = UserDefaults.standard
         d.register(defaults: ["showWidget": true, "keepOnTop": false])
         showWidget = d.bool(forKey: "showWidget")
         keepOnTop = d.bool(forKey: "keepOnTop")
+        menuBarStyle = d.string(forKey: "menuBarStyle").flatMap(MenuBarStyle.init(rawValue:)) ?? .default
     }
 }
 
@@ -100,56 +104,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-/// Menu bar item: a mini CPU bar graph plus the current percentage.
-///
-/// Both are drawn into one fixed-width image. The menu bar ignores SwiftUI font and frame
-/// modifiers on a plain Text label, so a text label changes width as the digits change.
-struct MenuBarLabel: View {
-    let monitor: Monitor
-
-    var body: some View {
-        let recent = monitor.cpu.suffix(Self.bars).map(\.total)
-        Image(nsImage: Self.render(recent, text: Fmt.pct(monitor.cpuNow?.total ?? 0)))
-    }
-
-    private static let bars = 14
-    private static let barWidth: CGFloat = 2
-    private static let gap: CGFloat = 4
-    private static let height: CGFloat = 18
-    private static let font = NSFont.monospacedDigitSystemFont(
-        ofSize: NSFont.menuBarFont(ofSize: 0).pointSize, weight: .regular)
-    /// Room for the widest reading, so the item never resizes.
-    private static let textWidth = ceil(("100%" as NSString).size(withAttributes: [.font: font]).width)
-
-    private static func render(_ values: [Double], text: String) -> NSImage {
-        let graphWidth = CGFloat(bars) * barWidth
-        let size = NSSize(width: graphWidth + gap + textWidth, height: height)
-        let padded = Array(repeating: 0, count: max(0, bars - values.count)) + values
-
-        let image = NSImage(size: size, flipped: false) { _ in
-            // Graph: baseline plus one bar per second, bottom-aligned.
-            let graphHeight: CGFloat = 14
-            let baseY = (height - graphHeight) / 2
-            NSColor.black.withAlphaComponent(0.25).setFill()
-            NSRect(x: 0, y: baseY, width: graphWidth, height: 0.5).fill()
-            NSColor.black.setFill()
-            for (i, v) in padded.enumerated() {
-                let h = max(1, CGFloat(min(max(v, 0), 1)) * graphHeight)
-                NSRect(x: CGFloat(i) * barWidth, y: baseY, width: barWidth - 0.5, height: h).fill()
-            }
-
-            // Percentage, right-aligned in a fixed-width slot.
-            let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.black]
-            let textSize = (text as NSString).size(withAttributes: attrs)
-            let origin = NSPoint(x: size.width - textSize.width, y: (height - textSize.height) / 2)
-            (text as NSString).draw(at: origin, withAttributes: attrs)
-            return true
-        }
-        image.isTemplate = true
-        return image
-    }
-}
-
 struct MenuContent: View {
     let app: AppDelegate
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
@@ -161,6 +115,15 @@ struct MenuContent: View {
                 .padding(14)
             Divider()
             VStack(alignment: .leading, spacing: 8) {
+                Picker("Menu bar", selection: Binding(
+                    get: { app.settings.menuBarStyle },
+                    set: { app.settings.menuBarStyle = $0 })) {
+                    ForEach(MenuBarStyle.allCases) { style in
+                        Text(style.title).tag(style)
+                    }
+                }
+                .pickerStyle(.menu)
+                .fixedSize()
                 Toggle("Show desktop widget", isOn: Binding(
                     get: { app.settings.showWidget },
                     set: { app.setWidgetVisible($0) }))

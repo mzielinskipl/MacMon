@@ -15,6 +15,8 @@ final class Monitor {
 
     private(set) var cpu: [CPUSample] = []
     private(set) var memory: MemoryInfo?
+    /// Memory used as a fraction of total, one entry per second, oldest first.
+    private(set) var memoryUsed: [Double] = []
     private(set) var disk: DiskInfo?
 
     var cpuNow: CPUSample? { cpu.last }
@@ -26,7 +28,7 @@ final class Monitor {
     func start() {
         guard timer == nil else { return }
         lastTicks = SystemReader.cpuTicks()
-        memory = SystemReader.memory()
+        readMemory()
         disk = SystemReader.disk()
 
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
@@ -48,7 +50,14 @@ final class Monitor {
             }
             lastTicks = now
         }
-        memory = SystemReader.memory()
+        readMemory()
         if seq % 10 == 0 { disk = SystemReader.disk() }
+    }
+
+    private func readMemory() {
+        memory = SystemReader.memory()
+        guard let memory else { return }
+        memoryUsed.append(memory.fraction)
+        if memoryUsed.count > Self.capacity { memoryUsed.removeFirst(memoryUsed.count - Self.capacity) }
     }
 }
