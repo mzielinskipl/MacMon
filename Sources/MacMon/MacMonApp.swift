@@ -80,6 +80,21 @@ final class Settings {
         keepOnTop = d.bool(forKey: "keepOnTop")
         menuBarStyle = d.string(forKey: "menuBarStyle").flatMap(MenuBarStyle.init(rawValue:)) ?? .default
     }
+
+    /// Kept here rather than in `@State` on `MenuContent`: on the macOS 27 SDK `@State` is a
+    /// macro whose plugin ships only with Xcode, so a Command Line Tools build can't expand it.
+    private(set) var launchAtLogin = SMAppService.mainApp.status == .enabled
+    private(set) var loginError: String?
+
+    func setLaunchAtLogin(_ on: Bool) {
+        do {
+            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+            loginError = nil
+        } catch {
+            loginError = error.localizedDescription
+        }
+        launchAtLogin = SMAppService.mainApp.status == .enabled
+    }
 }
 
 @MainActor
@@ -106,8 +121,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 struct MenuContent: View {
     let app: AppDelegate
-    @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
-    @State private var loginError: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -132,9 +145,9 @@ struct MenuContent: View {
                     set: { app.setKeepOnTop($0) }))
                     .disabled(!app.settings.showWidget)
                 Toggle("Launch at login", isOn: Binding(
-                    get: { launchAtLogin },
-                    set: { setLaunchAtLogin($0) }))
-                if let loginError {
+                    get: { app.settings.launchAtLogin },
+                    set: { app.settings.setLaunchAtLogin($0) }))
+                if let loginError = app.settings.loginError {
                     Text(loginError)
                         .font(.caption2)
                         .foregroundStyle(.red)
@@ -149,15 +162,5 @@ struct MenuContent: View {
             .padding(14)
         }
         .frame(width: 280)
-    }
-
-    private func setLaunchAtLogin(_ on: Bool) {
-        do {
-            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-            loginError = nil
-        } catch {
-            loginError = error.localizedDescription
-        }
-        launchAtLogin = SMAppService.mainApp.status == .enabled
     }
 }
